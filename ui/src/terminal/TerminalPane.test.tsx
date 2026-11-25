@@ -112,6 +112,23 @@ describe("terminal view ownership", () => {
     await act(async () => { root.unmount(); });
   });
 
+  it("shows notices that arrive while the program runs above the terminal, not in its screen", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => { root.render(<TerminalPane tabId={tabId} launch={launch} labels={copy.en} visible />); });
+    for (const [notify, message] of [
+      [() => mocks.options?.onOsc52ReadBlocked?.(), copy.en.osc52ReadBlocked],
+      [() => mocks.options?.onOsc52WriteFailed?.(), copy.en.osc52WriteFailed],
+      [() => mocks.options?.onInputOverflow?.(64), copy.en.inputOverflow],
+    ] as const) {
+      await act(async () => { notify(); });
+      expect(container.querySelector("[role='alert']")?.textContent).toBe(message);
+    }
+    expect(mocks.session.writeLocal).not.toHaveBeenCalled();
+    expect(mocks.options?.linkHint?.()).toBe(copy.en.terminalLinkHint("Ctrl"));
+    await act(async () => { root.unmount(); });
+  });
+
   describe("on macOS", () => {
     beforeEach(() => { vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel"); });
     afterEach(() => { vi.restoreAllMocks(); });

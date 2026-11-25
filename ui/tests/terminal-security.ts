@@ -2,6 +2,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { createTerminalSession } from "../src/terminal/session";
 import { activateTerminalLink } from "../src/terminal/security";
+import { isMacOS } from "../src/window/platform";
 
 const results: { name: string; passed: boolean; errors: string[] }[] = [];
 const input: Uint8Array[] = [];
@@ -31,7 +32,9 @@ const frames = async (): Promise<void> => {
   for (let frame = 0; frame < 3; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 };
 /** Hover, press and release on one rendered character, as a real click would. */
-const clickCharacter = async (rowText: string, character: string): Promise<void> => {
+// Links open with Ctrl+click, or Command+click on macOS.
+const openKey: MouseEventInit = isMacOS() ? { metaKey: true } : { ctrlKey: true };
+const clickCharacter = async (rowText: string, character: string, keys: MouseEventInit = openKey): Promise<void> => {
   await frames();
   const row = [...container.querySelectorAll<HTMLElement>(".xterm-rows > div")].find(candidate => candidate.textContent?.includes(rowText));
   const screen = container.querySelector<HTMLElement>(".xterm-screen");
@@ -52,7 +55,7 @@ const clickCharacter = async (rowText: string, character: string): Promise<void>
   for (const type of ["mousemove", "mousedown", "mouseup"]) {
     screen.dispatchEvent(new MouseEvent(type, {
       clientX: box.left + box.width / 2, clientY: box.top + box.height / 2,
-      bubbles: true, cancelable: true, button: 0, buttons: type === "mousedown" ? 1 : 0, detail: 1,
+      bubbles: true, cancelable: true, button: 0, buttons: type === "mousedown" ? 1 : 0, detail: 1, ...keys,
     }));
     await frames();
   }
@@ -154,6 +157,8 @@ try {
   const found = session.search("synthetic.example", { caseSensitive: true, regex: false }, 1, -1);
   check("search-reads-the-real-xterm-buffer", found.count === 2 && found.index === 0);
   session.clearSearch();
+  await clickCharacter("plain https://", "y", {});
+  check("plain-click-does-not-open-a-link", activated.length === 0);
   await clickCharacter("plain https://", "y");
   check("plain-text-web-link-activates-without-trailing-punctuation", activated.length === 1 && activated[0] === "https://synthetic.example.test/docs");
   await clickCharacter("other ssh://", "y");
@@ -172,7 +177,7 @@ try {
 } finally {
   session.dispose();
   const report = {
-    passed: results.length === 21 && results.every(result => result.passed),
+    passed: results.length === 22 && results.every(result => result.passed),
     limitation: "Real browser/xterm policy integration with an isolated clipboard adapter; no host clipboard reads/writes or native WebView2 acceptance.",
     results,
   };

@@ -443,18 +443,28 @@ describe("terminal session lifecycle", () => {
     const disposeProvider = vi.fn();
     terminal.registerLinkProvider = (registered) => { provider = registered; return { dispose: disposeProvider }; };
     const onActivateLink = vi.fn();
-    const session = createTerminalSession(document.createElement("div"), false, { terminal, onActivateLink });
+    const container = document.createElement("div");
+    const session = createTerminalSession(container, false, { terminal, onActivateLink, linkHint: () => "Ctrl+click to open" });
+    const ctrlClick = (): MouseEvent => new MouseEvent("click", { ctrlKey: true });
 
     const provided = vi.fn();
     provider?.provideLinks(1, provided);
     const links = provided.mock.calls[0]?.[0] as Parameters<Parameters<TerminalLinkProvider["provideLinks"]>[1]>[0];
     expect(links?.map((link) => link.text)).toEqual(["https://example.test/a"]);
+    // A plain click only focuses the pane or reaches a program reading the mouse.
     links?.[0]?.activate(new MouseEvent("click"), "https://example.test/a");
+    links?.[0]?.activate(new MouseEvent("click", { metaKey: true }), "https://example.test/a");
+    expect(onActivateLink).not.toHaveBeenCalled();
+    links?.[0]?.activate(ctrlClick(), "https://example.test/a");
     expect(onActivateLink).toHaveBeenCalledExactlyOnceWith("https://example.test/a", false);
+    links?.[0]?.hover?.(new MouseEvent("mousemove"), "https://example.test/a");
+    expect(container.title).toBe("Ctrl+click to open");
+    links?.[0]?.leave?.(new MouseEvent("mouseleave"), "https://example.test/a");
+    expect(container.hasAttribute("title")).toBe(false);
 
     // Dragging across part of a URL selects it and must not open it.
     terminal.getSelection = () => "example.test";
-    links?.[0]?.activate(new MouseEvent("click"), "https://example.test/a");
+    links?.[0]?.activate(ctrlClick(), "https://example.test/a");
     expect(onActivateLink).toHaveBeenCalledTimes(1);
     terminal.getSelection = () => "";
 
@@ -463,7 +473,7 @@ describe("terminal session lifecycle", () => {
 
     session.dispose();
     expect(disposeProvider).toHaveBeenCalledTimes(1);
-    links?.[0]?.activate(new MouseEvent("click"), "https://example.test/a");
+    links?.[0]?.activate(ctrlClick(), "https://example.test/a");
     expect(onActivateLink).toHaveBeenCalledTimes(1);
   });
 

@@ -64,6 +64,7 @@ export type TerminalPaneLabels = {
   terminalConfirmAccept: string;
   cancelEdit: string;
   externalLinkFailed: string;
+  terminalLinkHint: (key: string) => string;
   sessionEnded: string;
   connectingTo: string;
   authenticatingTo: string;
@@ -361,9 +362,12 @@ export function TerminalPane({ tabId, paneId, launch, visible, focused = true, l
       onSelectionCopyFailed: () => setMenuError(labelsRef.current.terminalClipboardError),
       confirmOsc52Write: (characterCount) => askRef.current(labelsRef.current.confirmOsc52Write(characterCount), true),
       writeOsc52Clipboard: (text) => navigator.clipboard.writeText(text),
-      onOsc52ReadBlocked: () => localMessage(labelsRef.current.osc52ReadBlocked),
-      onOsc52WriteFailed: () => localMessage(labelsRef.current.osc52WriteFailed),
+      // A remote program is still drawing; a line written into its screen
+      // would land mid-sequence or on the alternate screen.
+      onOsc52ReadBlocked: () => setMenuError(labelsRef.current.osc52ReadBlocked),
+      onOsc52WriteFailed: () => setMenuError(labelsRef.current.osc52WriteFailed),
       onRemoteCwd: (uri) => cwdPublisher?.publish(uri),
+      linkHint: () => labelsRef.current.terminalLinkHint(isMacOS() ? "⌘" : "Ctrl"),
       onActivateLink: (uri, hiddenTarget) => {
         activateTerminalLink(
           uri,
@@ -375,7 +379,7 @@ export function TerminalPane({ tabId, paneId, launch, visible, focused = true, l
               void invokeTauri("open_external_url", {
                 url: url.href,
                 confirmedNonHttp: url.protocol !== "http:" && url.protocol !== "https:",
-              }).catch(() => localMessage(labelsRef.current.externalLinkFailed));
+              }).catch(() => setMenuError(labelsRef.current.externalLinkFailed));
             } else {
               window.open(url.href, "_blank", "noopener,noreferrer");
             }
@@ -383,7 +387,7 @@ export function TerminalPane({ tabId, paneId, launch, visible, focused = true, l
           hiddenTarget,
         );
       },
-      onInputOverflow: () => localMessage(labelsRef.current.inputOverflow),
+      onInputOverflow: () => setMenuError(labelsRef.current.inputOverflow),
       onInputError: () => {
         // Keys typed after the process ended have no recipient. Its status
         // message follows once the remaining output has been delivered.

@@ -16,11 +16,29 @@ import { findPlainLinks, type TerminalLink } from "./links";
 import type { TerminalTheme } from "./contracts";
 import type { TerminalThemeDefinition } from "../themes/contracts";
 import { subscribeTerminalInput } from "../panes/xtermInput";
-import { isMacOS, macTerminalSequence } from "../window/platform";
+import { isMacOS, macTerminalSequence, primaryModifier } from "../window/platform";
 
 export type Disposable = { dispose: () => void };
 
-type ActivatableLink = TerminalLink & { activate: (event: MouseEvent, text: string) => void };
+type LinkCallbacks = {
+  activate: (event: MouseEvent, text: string) => void;
+  hover?: (event: MouseEvent, text: string) => void;
+  leave?: (event: MouseEvent, text: string) => void;
+};
+type ActivatableLink = TerminalLink & LinkCallbacks;
+
+/**
+ * Links open with Ctrl+click, or ⌘+click on macOS, as in other terminals: a
+ * plain click may only focus the pane or belong to a program reading the
+ * mouse. While the pointer rests on a link, `host` shows how to open it.
+ */
+function linkCallbacks(open: (text: string) => void, hint: (() => string) | undefined, host: () => HTMLElement | undefined): LinkCallbacks {
+  return {
+    activate: (event, text) => { if (primaryModifier(event)) open(text); },
+    hover: () => { const text = hint?.(); if (text) host()?.setAttribute("title", text); },
+    leave: () => host()?.removeAttribute("title"),
+  };
+}
 export type TerminalLinkProvider = {
   provideLinks: (row: number, callback: (links: ActivatableLink[] | undefined) => void) => void;
 };
@@ -119,6 +137,8 @@ export type TerminalSessionOptions = {
   onSelectionCopyFailed?: () => void;
   /** `hiddenTarget` marks an OSC 8 hyperlink, whose address is not the text on screen. */
   onActivateLink?: (uri: string, hiddenTarget: boolean) => void;
+  /** Shown while the pointer rests on a link. */
+  linkHint?: () => string;
   confirmOsc52Write?: (characterCount: number) => boolean | Promise<boolean>;
   writeOsc52Clipboard?: (text: string) => Promise<void>;
   onOsc52ReadBlocked?: () => void;
@@ -222,8 +242,8 @@ export function defaultFontFamily(): string {
     : '"Cascadia Mono", "Microsoft YaHei UI", Consolas, monospace';
 }
 
-function defaultTerminal({ theme = "graphite", themes, font, onActivateLink }: TerminalSessionOptions): TerminalLike {
-  const terminal = new Terminal({
+function defaultTerminal({ theme = "graphite", themes, font, onActivateLink, linkHint }: TerminalSessionOptions): TerminalLike {
+  const terminal: Terminal = new Terminal({
     fontFamily: font?.family ?? defaultFontFamily(),
     fontSize: font?.size ?? DEFAULT_FONT_SIZE,
     allowTransparency: false,
@@ -233,7 +253,9 @@ function defaultTerminal({ theme = "graphite", themes, font, onActivateLink }: T
     macOptionIsMeta: true,
     macOptionClickForcesSelection: true,
     theme: terminalPalette(theme, themes),
-    linkHandler: onActivateLink ? { activate: (_event, uri) => onActivateLink(uri, true) } : undefined,
+    linkHandler: onActivateLink
+      ? linkCallbacks((uri) => onActivateLink(uri, true), linkHint, () => terminal.element)
+      : undefined,
   });
   return terminal as unknown as TerminalLike;
 }
@@ -447,7 +469,7 @@ export function createTerminalSession(
       callback(links.length === 0 ? undefined : links.map((link) => ({
         ...link,
         // A drag that starts and ends inside one URL selects text; it is not a click.
-        activate: (_event, text) => { if (!isDisposed && !terminal.getSelection?.()) onActivateLink(text, false); },
+        ...linkCallbacks((text) => { if (!isDisposed && !terminal.getSelection?.()) onActivateLink(text, false); }, options.linkHint, () => container),
       })));
     },
   }) : undefined;
