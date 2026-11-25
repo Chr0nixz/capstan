@@ -1150,11 +1150,6 @@ pub mod tauri_channel {
         window: tauri::WebviewWindow,
         transfers: State<'_, Arc<capstan_core::transfer::TransferService>>,
         sftp: State<'_, Arc<capstan_core::sftp::SftpService>>,
-        terminals: State<'_, Arc<TerminalService>>,
-        attempts: State<'_, SshAttempts>,
-        broker: State<'_, Arc<TrustBroker>>,
-        vault: State<'_, Arc<VaultManager>>,
-        backup_imports: State<'_, BackupImportSessions>,
         settings: State<'_, Arc<capstan_core::settings::Settings>>,
     ) -> std::result::Result<(), CommandError> {
         if window.label() != "main" {
@@ -1179,10 +1174,7 @@ pub mod tauri_channel {
             editors.abort_exit();
         }
         result?;
-        backup_imports.clear();
-        attempts.block_and_cancel_all(&broker).await;
-        terminals.close_all().await;
-        vault.disconnect_ssh().await;
+        end_sessions(&window.as_ref().window()).await;
         window
             .destroy()
             .map_err(|_| CommandError::new("window_source"))
@@ -1981,16 +1973,23 @@ pub mod tauri_channel {
             editors.abort_exit();
             return Err(CommandError::new(error.to_string()));
         }
+        end_sessions(&window.as_ref().window()).await;
+        // If launching NSIS fails, new sessions must remain usable.
+        window.state::<SshAttempts>().allow_new();
+        Ok(())
+    }
+
+    /// The end every exit shares once its own checks passed: no new attempts,
+    /// then tunnels, connections (with the native signals that watch them) and
+    /// terminals.
+    async fn end_sessions(window: &tauri::Window) {
         window.state::<BackupImportSessions>().clear();
         let attempts = window.state::<SshAttempts>().inner().clone();
         let broker = window.state::<Arc<TrustBroker>>().inner().clone();
         attempts.block_and_cancel_all(&broker).await;
-        crate::forwarding_commands::shutdown(&window.as_ref().window()).await;
-        crate::connection_commands::shutdown(&window.as_ref().window()).await;
+        crate::forwarding_commands::shutdown(window).await;
+        crate::connection_commands::shutdown(window).await;
         window.state::<Arc<TerminalService>>().close_all().await;
-        // If launching NSIS fails, new sessions must remain usable.
-        attempts.allow_new();
-        Ok(())
     }
 
     /// Tells a macOS quit from the Dock, logout or shutdown, which waits on
@@ -2552,10 +2551,6 @@ pub mod tauri_channel {
                             );
                             return;
                         }
-                        window.state::<BackupImportSessions>().inner().clear();
-                        let manager = window.state::<Arc<TerminalService>>().inner().clone();
-                        let attempts = window.state::<SshAttempts>().inner().clone();
-                        let broker = window.state::<Arc<TrustBroker>>().inner().clone();
                         let settings = window
                             .state::<Arc<capstan_core::settings::Settings>>()
                             .inner()
@@ -2586,10 +2581,7 @@ pub mod tauri_channel {
                                 answer_pending_quit(false);
                                 return;
                             }
-                            attempts.block_and_cancel_all(&broker).await;
-                            crate::forwarding_commands::shutdown(&window).await;
-                            crate::connection_commands::shutdown(&window).await;
-                            manager.close_all().await;
+                            end_sessions(&window).await;
                             // AppKit ends a quit it was waiting on by itself;
                             // destroying the window first would race that.
                             if !answer_pending_quit(true) {
