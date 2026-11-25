@@ -7,8 +7,19 @@ type Locale = keyof typeof copy;
 
 const MIN_SIZE = 8;
 const MAX_SIZE = 32;
-// Rust refuses these too; they could end or extend xterm's canvas font string.
-const UNSAFE_FAMILY = /[;{}<>\\\u0000-\u001f\u007f]/u;
+// Rust refuses these too; they could end or extend xterm's canvas font string,
+// and an unclosed quote or a comment would make the canvas drop the font.
+const UNSAFE_FAMILY = /[;{}<>\\\u0000-\u001f\u007f]|\/\*/u;
+
+function unsafeFamily(family: string): boolean {
+  if (UNSAFE_FAMILY.test(family)) return true;
+  let quote: string | null = null;
+  for (const character of family) {
+    if (quote) { if (character === quote) quote = null; }
+    else if (character === '"' || character === "'") quote = character;
+  }
+  return quote !== null;
+}
 
 export function TerminalFontSettings({ locale }: { locale: Locale }): ReactElement {
   const labels = copy[locale];
@@ -23,7 +34,7 @@ export function TerminalFontSettings({ locale }: { locale: Locale }): ReactEleme
   }, [preferences.terminalFontFamily, preferences.terminalFontSize]);
 
   const parsedSize = Number(size);
-  const valid = Number.isInteger(parsedSize) && parsedSize >= MIN_SIZE && parsedSize <= MAX_SIZE && !UNSAFE_FAMILY.test(family);
+  const valid = Number.isInteger(parsedSize) && parsedSize >= MIN_SIZE && parsedSize <= MAX_SIZE && !unsafeFamily(family);
   const disabled = !ready || saving;
 
   const save = (nextFamily: string | null, nextSize: number): void => {

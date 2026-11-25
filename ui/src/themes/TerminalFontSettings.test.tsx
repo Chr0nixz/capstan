@@ -47,7 +47,7 @@ it("saves a trimmed family and size, and resets both to the defaults", async () 
 
 it("refuses an out-of-range size or a family that could escape the font string without saving", async () => {
   await act(async () => root.render(<TerminalFontSettings locale="en" />));
-  for (const [nextFamily, nextSize] of [["Menlo", "40"], ["Menlo", "12.5"], ["Menlo; color: red", "13"], ["a\\b", "13"]] as const) {
+  for (const [nextFamily, nextSize] of [["Menlo", "40"], ["Menlo", "12.5"], ["Menlo; color: red", "13"], ["a\\b", "13"], ['"Menlo', "13"], ["'A' \"B", "13"], ["Menlo /* x", "13"]] as const) {
     await type(family(), nextFamily);
     await type(size(), nextSize);
     await act(async () => button(copy.en.terminalFontApply).click());

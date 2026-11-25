@@ -103,7 +103,8 @@ impl Default for TerminalFont {
 impl TerminalFont {
     /// The family is a CSS font-family list that xterm splices into a canvas
     /// font string, so characters that could end or extend that string are
-    /// refused. A blank family means the platform default.
+    /// refused, and so are an unclosed quote and a comment, which would make
+    /// the canvas drop the whole font. A blank family means the platform default.
     fn validate(mut self) -> Result<Self, SettingsError> {
         if !TERMINAL_FONT_SIZES.contains(&self.size) {
             return Err(SettingsError::Invalid);
@@ -114,7 +115,8 @@ impl TerminalFont {
                 if family.chars().count() > MAX_TERMINAL_FONT_FAMILY_CHARS
                     || family.chars().any(|character| {
                         character.is_control() || ";{}<>\\".contains(character)
-                    }) =>
+                    })
+                    || !closed_family(family) =>
             {
                 return Err(SettingsError::Invalid);
             }
@@ -122,6 +124,21 @@ impl TerminalFont {
         };
         Ok(self)
     }
+}
+
+/// Every quote closes and no CSS comment starts. Backslashes are refused
+/// separately, so a quote cannot be escaped.
+fn closed_family(family: &str) -> bool {
+    let mut quote = None;
+    for character in family.chars() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => {}
+            None if matches!(character, '"' | '\'') => quote = Some(character),
+            None => {}
+        }
+    }
+    quote.is_none() && !family.contains("/*")
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -800,6 +817,9 @@ mod tests {
             .as_deref(),
             Some(r#""Sarasa Mono SC", 'JetBrains Mono', 微软雅黑, monospace"#)
         );
+        assert!(font(Some(r#""Fira 'Code'", 'A "B"', monospace"#), 15)
+            .validate()
+            .is_ok());
         assert_eq!(
             font(Some("   "), 15).validate(),
             Ok(TerminalFont::default())
@@ -808,7 +828,19 @@ mod tests {
             assert_eq!(font(None, size).validate(), Err(SettingsError::Invalid));
         }
         for family in [
-            "a;b", "a{b", "a}b", "a<b", "a>b", "a\\b", "a\nb", "a\u{7f}b",
+            "a;b",
+            "a{b",
+            "a}b",
+            "a<b",
+            "a>b",
+            "a\\b",
+            "a\nb",
+            "a\u{7f}b",
+            "\"Menlo",
+            "'Menlo\", monospace",
+            "\"A\" 'B",
+            "Menlo /* x",
+            "Menlo, /**/ monospace",
         ] {
             assert_eq!(
                 font(Some(family), 15).validate(),
