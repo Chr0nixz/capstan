@@ -465,20 +465,23 @@ fn publish_after_check(parent: &File, temporary: &OsStr, target: &OsStr) -> io::
     Ok(())
 }
 
-/// `File::sync_all` is `F_FULLFSYNC` on Darwin, which network and some removable
-/// volumes refuse; those still accept a plain `fsync`.
+/// `File::sync_all` is `F_FULLFSYNC` on Darwin, which network, FUSE and some
+/// removable volumes refuse; those still accept a plain `fsync`.
 fn sync_file(file: &File) -> io::Result<()> {
     match file.sync_all() {
-        // As above, ENOTSUP and EOPNOTSUPP are one value on Linux.
-        Err(error)
-            if error.raw_os_error().is_some_and(|code| {
-                [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL].contains(&code)
-            }) =>
-        {
-            at::fsync(file).map_err(Into::into)
-        }
+        Err(error) if lacks_full_sync(&error) => at::fsync(file).map_err(Into::into),
         result => result,
     }
+}
+
+/// Errors saying the volume cannot do a full sync, including ENOTTY, the
+/// answer of a file system that does not know the fcntl. An I/O error is never
+/// retried: a second sync could report success for data that was lost.
+fn lacks_full_sync(error: &io::Error) -> bool {
+    // As above, ENOTSUP and EOPNOTSUPP are one value on Linux.
+    error.raw_os_error().is_some_and(|code| {
+        [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOTTY].contains(&code)
+    })
 }
 
 /// macOS starts GUI apps with a soft limit of 256 descriptors, which a few busy
@@ -807,6 +810,26 @@ mod tests {
         // macOS temp paths live under the /var -> /private/var link.
         let root = fs::canonicalize(directory.path()).unwrap();
         (directory, root)
+    }
+
+    #[test]
+    fn only_unsupported_full_syncs_fall_back_to_a_plain_fsync() {
+        for code in [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOTTY] {
+            assert!(
+                lacks_full_sync(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
+        for code in [libc::EIO, libc::ENOSPC, libc::EDQUOT, libc::EBADF] {
+            assert!(
+                !lacks_full_sync(&io::Error::from_raw_os_error(code)),
+                "{code}"
+            );
+        }
+        assert!(!lacks_full_sync(&io::Error::other("no code")));
+        let (_directory, root) = temp();
+        let file = File::create(root.join("synced")).unwrap();
+        sync_file(&file).unwrap();
     }
 
     #[test]
