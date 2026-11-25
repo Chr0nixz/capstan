@@ -14,6 +14,7 @@
 //! jump name is resolved through the same configuration, as OpenSSH does, and
 //! a jump host that is not itself a `Host` entry is added as one.
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Largest configuration file read.
@@ -21,6 +22,8 @@ pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 const MAX_FILES: usize = 16;
 const MAX_DEPTH: usize = 4;
 const MAX_CANDIDATES: usize = 512;
+/// OpenSSH's `SSH_MAX_IDENTITY_FILES`.
+const MAX_IDENTITY_FILES: usize = 100;
 const DEFAULT_IDENTITIES: [&str; 3] = ["id_ed25519", "id_ecdsa", "id_rsa"];
 
 /// File access, so the parser can be tested without a home directory.
@@ -185,14 +188,14 @@ pub fn parse(environment: &Environment<'_>) -> Option<Parsed> {
         candidates: Vec::new(),
         skipped: reader.skipped,
     };
-    let mut seen = Vec::<String>::new();
+    // A set, not a list: a hostile file can repeat one name a million times.
+    let mut seen = HashSet::<&str>::new();
     let mut jumps = Vec::new();
     for block in &reader.blocks {
         for alias in block.patterns.iter().flatten() {
-            if alias.contains(['*', '?']) || alias.starts_with('!') || seen.contains(alias) {
+            if alias.contains(['*', '?']) || alias.starts_with('!') || !seen.insert(alias) {
                 continue;
             }
-            seen.push(alias.clone());
             if parsed.candidates.len() == MAX_CANDIDATES {
                 continue;
             }
@@ -474,9 +477,15 @@ fn resolve(
     blocks: &[Block],
     alias: &str,
 ) -> Option<(Candidate, Option<String>)> {
+    // Checked before matching, which costs time in proportion to the name.
+    if alias.chars().count() > 256 || alias.chars().any(char::is_control) {
+        return None;
+    }
     let mut values: Vec<(Keyword, &str)> = Vec::new();
-    // Every IdentityFile counts, in order; OpenSSH tries each one.
+    // Every IdentityFile counts, in order; OpenSSH tries each one, up to its
+    // limit, and ignores repeats.
     let mut identities: Vec<&str> = Vec::new();
+    let mut listed = HashSet::<&str>::new();
     for block in blocks {
         let Some(patterns) = &block.patterns else {
             continue;
@@ -486,7 +495,7 @@ fn resolve(
         }
         for (keyword, value) in &block.options {
             if *keyword == Keyword::IdentityFile {
-                if !identities.contains(&value.as_str()) {
+                if identities.len() < MAX_IDENTITY_FILES && listed.insert(value) {
                     identities.push(value);
                 }
             } else if !values
@@ -517,8 +526,7 @@ fn resolve(
             environment.local_user?.to_owned()
         }
     };
-    if alias.chars().count() > 256 || alias.chars().any(char::is_control) || !valid_user(&username)
-    {
+    if !valid_user(&username) {
         return None;
     }
     if value(Keyword::ProxyCommand).is_some_and(|proxy| !proxy.eq_ignore_ascii_case("none")) {
@@ -605,24 +613,41 @@ fn matches_host(patterns: &[String], host: &str) -> bool {
 }
 
 /// `*` and `?` wildcards, as in OpenSSH patterns and include file names.
+/// Case folding is ASCII only, like OpenSSH's.
 fn glob(pattern: &str, value: &str, ignore_case: bool) -> bool {
-    let normalize = |text: &str| -> Vec<char> {
-        if ignore_case {
-            text.to_ascii_lowercase().chars().collect()
-        } else {
-            text.chars().collect()
-        }
-    };
-    let (pattern, value) = (normalize(pattern), normalize(value));
+    // Matching runs once per pattern for every host, so the common ASCII case
+    // must not allocate.
+    if pattern.is_ascii() && value.is_ascii() {
+        wildcard(
+            pattern.as_bytes(),
+            value.as_bytes(),
+            [b'*', b'?'],
+            |a, b| a == b || (ignore_case && a.eq_ignore_ascii_case(&b)),
+        )
+    } else {
+        let pattern: Vec<char> = pattern.chars().collect();
+        let value: Vec<char> = value.chars().collect();
+        wildcard(&pattern, &value, ['*', '?'], |a, b| {
+            a == b || (ignore_case && a.eq_ignore_ascii_case(&b))
+        })
+    }
+}
+
+fn wildcard<T: Copy + PartialEq>(
+    pattern: &[T],
+    value: &[T],
+    [any_run, any_one]: [T; 2],
+    same: impl Fn(T, T) -> bool,
+) -> bool {
     let (mut p, mut v) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while v < value.len() {
-        if p < pattern.len() && (pattern[p] == '?' || pattern[p] == value[v]) {
-            p += 1;
-            v += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
+        if p < pattern.len() && pattern[p] == any_run {
             star = Some((p, v));
             p += 1;
+        } else if p < pattern.len() && (pattern[p] == any_one || same(pattern[p], value[v])) {
+            p += 1;
+            v += 1;
         } else if let Some((star_p, star_v)) = star {
             p = star_p + 1;
             v = star_v + 1;
@@ -631,7 +656,7 @@ fn glob(pattern: &str, value: &str, ignore_case: bool) -> bool {
             return false;
         }
     }
-    pattern[p..].iter().all(|character| *character == '*')
+    pattern[p..].iter().all(|character| *character == any_run)
 }
 
 /// Expands the OpenSSH tokens known before connecting: `%h` the host, `%r`

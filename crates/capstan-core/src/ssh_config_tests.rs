@@ -549,6 +549,14 @@ fn lines_split_like_openssh() {
     assert!(glob("*.conf", "a.conf", false));
     assert!(!glob("*.conf", "a.conf.bak", false));
     assert!(glob("web-?", "web-1", true));
+    assert!(glob("WEB-*", "web-01", true));
+    assert!(!glob("WEB-*", "web-01", false));
+    assert!(!glob("web-?", "web-10", true));
+    // `?` is one character, not one byte, outside ASCII.
+    assert!(glob("主机-?", "主机-甲", true));
+    assert!(!glob("主机-?", "主机-甲乙", true));
+    // A literal `*` in the value does not use up the pattern's star.
+    assert!(glob("*a", "*ba", false));
 }
 
 #[test]
@@ -578,4 +586,41 @@ fn home_paths_use_the_platform_separator() {
         key.as_os_str()
     );
     assert_eq!(expand_home("~", home), home);
+}
+
+#[test]
+fn repeated_names_and_identity_files_stay_bounded() {
+    // Repeats once cost a scan of everything seen so far; a hostile file
+    // could stall the import for minutes.
+    let mut config = String::from("Host web\n  User me\n");
+    for _ in 0..2_000 {
+        config.push_str("Host web db\n");
+    }
+    config.push_str(&format!("Host {}\n", "a".repeat(300)));
+    config.push_str("Host *\n");
+    let mut files = MemoryFiles::default();
+    for index in 0..150 {
+        let key = format!("/home/me/.ssh/key{index}");
+        config.push_str(&format!("  IdentityFile {key}\n  IdentityFile {key}\n"));
+        files = files.with(&key, "key");
+    }
+    let parsed = parse_with(&files.with("/home/me/.ssh/config", &config));
+    let aliases: Vec<_> = parsed
+        .candidates
+        .iter()
+        .map(|candidate| candidate.alias.as_str())
+        .collect();
+    assert_eq!(aliases, ["web", "db"]);
+    assert_eq!(parsed.skipped, [Skip::InvalidHost]);
+    // Like OpenSSH: repeats count once, and only the first 100 keys are tried.
+    let web = &parsed.candidates[0];
+    assert_eq!(
+        web.identity_file.as_deref(),
+        Some(Path::new("/home/me/.ssh/key0"))
+    );
+    assert_eq!(web.other_identities.len(), 99);
+    assert_eq!(
+        web.other_identities.last().map(PathBuf::as_path),
+        Some(Path::new("/home/me/.ssh/key99"))
+    );
 }
