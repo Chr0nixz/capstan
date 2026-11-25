@@ -175,6 +175,15 @@ pub fn install(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         });
+        // Polled: there is no wake or network notification wired in here yet.
+        #[cfg(target_os = "macos")]
+        {
+            let signal_vault = app.state::<Arc<VaultManager>>().inner().clone();
+            lifecycle.tasks.spawn(capstan_core::system_signals::watch(
+                lifecycle.stop.clone(),
+                move || signal_vault.probe_connections(),
+            ));
+        }
         #[cfg(windows)]
         {
             let (sender, mut receiver) = tokio::sync::mpsc::channel(1);

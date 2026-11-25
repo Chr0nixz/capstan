@@ -32,7 +32,10 @@
     "category": "public.app-category.developer-tools",
     "copyright": "GPL-3.0-or-later",
     "macOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "14.0",
+      "files": {
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "macos/zh-Hans.lproj/InfoPlist.strings"
+      }
     }
   }
 }

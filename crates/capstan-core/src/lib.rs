@@ -18,6 +18,7 @@ pub mod settings;
 pub mod sftp;
 pub mod shell_integration;
 pub mod ssh_config;
+pub mod system_signals;
 pub mod themes;
 pub mod transfer;
 pub mod update;

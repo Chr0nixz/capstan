@@ -1,0 +1,2 @@
+/* Shown when macOS asks to allow access to the local network. */
+"NSLocalNetworkUsageDescription" = "Capstan 需要访问本地网络，才能连接局域网中的 SSH 服务器、跳板机和隧道。";

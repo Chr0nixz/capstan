@@ -129,6 +129,25 @@ mod startup_error_tests {
         }
     }
 
+    #[test]
+    fn macos_bundle_explains_local_network_access_in_both_languages() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
+        let files = config["bundle"]["macOS"]["files"].as_object().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for source in files.values() {
+            assert!(root.join(source.as_str().unwrap()).is_file(), "{source}");
+        }
+        let key = "NSLocalNetworkUsageDescription";
+        assert!(include_str!("../Info.plist").contains(&format!("<key>{key}</key>")));
+        let localized = files["Resources/zh-Hans.lproj/InfoPlist.strings"]
+            .as_str()
+            .unwrap();
+        assert!(std::fs::read_to_string(root.join(localized))
+            .unwrap()
+            .contains(&format!("\"{key}\" = ")));
+    }
+
     struct QuietSink;
     impl FrameSink for QuietSink {
         fn send<'a>(
@@ -2043,7 +2062,17 @@ pub mod tauri_channel {
                     &roaming_data_directory,
                 )?;
                 #[cfg(target_os = "macos")]
-                app.manage(crate::data_directory::lock_instance(&data_directory)?);
+                match crate::data_directory::lock_instance(&data_directory) {
+                    Ok(lock) => {
+                        app.manage(lock);
+                    }
+                    // Finder and the Dock bring the running instance forward;
+                    // one started some other way leaves without touching its data.
+                    Err(error) if crate::data_directory::held_by_another_instance(&error) => {
+                        std::process::exit(0)
+                    }
+                    Err(error) => return Err(error.into()),
+                }
                 // Dock, logout and shutdown quits run the close flow below.
                 #[cfg(target_os = "macos")]
                 crate::macos_quit::install(app.handle());

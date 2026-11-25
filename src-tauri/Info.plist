@@ -6,6 +6,10 @@
      on a Chinese system even though the WebView reports zh-CN. -->
 <plist version="1.0">
 <dict>
+  <!-- macOS 15 asks before an app reaches the local network; the reason is
+       localized in macos/zh-Hans.lproj/InfoPlist.strings. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Capstan connects to SSH servers, jump hosts and tunnels on your local network.</string>
   <key>CFBundleLocalizations</key>
   <array>
     <string>en</string>

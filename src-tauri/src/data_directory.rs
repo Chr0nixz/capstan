@@ -20,6 +20,14 @@ pub(crate) fn lock_instance(directory: &Path) -> io::Result<fs::File> {
     Ok(file)
 }
 
+/// The lock failed because a running Capstan holds it, as after `open -n` or a
+/// launch from a shell, rather than because the directory is unusable.
+#[cfg(target_os = "macos")]
+#[cfg_attr(not(feature = "tauri-runtime"), allow(dead_code))]
+pub(crate) fn held_by_another_instance(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::WouldBlock
+}
+
 /// Select the portable data directory only when the executable's sibling marker is valid.
 /// The chosen directory is created and checked for write access before it is returned.
 pub fn resolve_data_directory(executable: &Path, roaming_data: &Path) -> io::Result<PathBuf> {
@@ -79,12 +87,12 @@ mod tests {
     fn a_second_instance_cannot_write_to_the_same_data_directory() {
         let root = tempfile::tempdir().expect("temporary directory");
         let held = super::lock_instance(root.path()).expect("first lock");
-        assert_eq!(
-            super::lock_instance(root.path())
-                .expect_err("second lock")
-                .kind(),
-            ErrorKind::WouldBlock
-        );
+        let second = super::lock_instance(root.path()).expect_err("second lock");
+        assert_eq!(second.kind(), ErrorKind::WouldBlock);
+        assert!(super::held_by_another_instance(&second));
+        assert!(!super::held_by_another_instance(
+            &super::lock_instance(&root.path().join("missing")).expect_err("no directory")
+        ));
         drop(held);
         super::lock_instance(root.path()).expect("lock after process exits");
     }
