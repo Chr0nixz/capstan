@@ -624,3 +624,25 @@ fn repeated_names_and_identity_files_stay_bounded() {
         Some(Path::new("/home/me/.ssh/key99"))
     );
 }
+
+#[test]
+fn host_key_alias_is_kept_when_it_is_a_host_name() {
+    let files = MemoryFiles::default().with(
+        "/home/me/.ssh/config",
+        "Host staging\n  HostName 10.0.0.5\n  HostKeyAlias db.staging\n\
+         Host broken\n  HostName 10.0.0.6\n  HostKeyAlias bad/alias\n\
+         Host *\n  HostKeyAlias ignored.example\n",
+    );
+    let parsed = parse_with(&files);
+    let aliases: Vec<_> = parsed
+        .candidates
+        .iter()
+        .map(|candidate| {
+            (
+                candidate.alias.as_str(),
+                candidate.host_key_alias.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(aliases, [("staging", Some("db.staging")), ("broken", None)]);
+}

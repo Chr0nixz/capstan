@@ -59,12 +59,13 @@ const emptyHostForm = () => ({
   name: "", address: "", port: "22", username: "", credentialId: "" as CredentialId | "",
   tags: "", favorite: false, groupId: "" as GroupId | "", workingDirectory: "", startupCommand: "",
   encoding: "utf-8", theme: "graphite", agentForwarding: false, production: false, jumpHostId: "" as HostId | "",
+  hostKeyAlias: "",
 });
 type SftpSessionBinding = { terminal: TerminalSessionId; hostId: HostId; session: SftpSessionId };
 type Sheet = "host" | "settings" | "snippets" | "tunnels" | null;
 const settingsTabs = ["security", "keys", "credentials", "groups", "desktop", "shortcuts"] as const;
 type SettingsTab = typeof settingsTabs[number];
-type HostField = "name" | "address" | "port" | "username" | "credentialId";
+type HostField = "name" | "address" | "port" | "username" | "credentialId" | "hostKeyAlias";
 // Below this workspace width the remote-files panel starts folded and stacks under the terminal.
 const COMPACT_WORKSPACE = 760;
 const SIDEBAR_HIDDEN_KEY = "capstan.sidebar-hidden";
@@ -1033,6 +1034,7 @@ export function App(): ReactElement {
     if (!form.username.trim()) missing.add("username");
     if (!form.credentialId) missing.add("credentialId");
     if (!Number.isInteger(port) || port < 1 || port > 65535) missing.add("port");
+    if (/\s/u.test(form.hostKeyAlias.trim())) missing.add("hostKeyAlias");
     setFieldErrors(missing);
     const credentialId = form.credentialId;
     if (missing.size || !credentialId) {
@@ -1049,6 +1051,7 @@ export function App(): ReactElement {
       startup_command: form.startupCommand.trim() || null,
       encoding: form.encoding, theme: form.theme, agent_forwarding: form.agentForwarding, production: form.production,
       jump_host_id: form.jumpHostId || null,
+      host_key_alias: form.hostKeyAlias.trim() || null,
     };
     setError(null);
     try {
@@ -1080,6 +1083,7 @@ export function App(): ReactElement {
       workingDirectory: host.working_directory ?? "", startupCommand: host.startup_command ?? "",
       encoding: host.encoding, theme: host.theme, agentForwarding: host.agent_forwarding, production: host.production,
       jumpHostId: host.jump_host_id ?? "",
+      hostKeyAlias: host.host_key_alias ?? "",
     };
     hostFormBaseline.current = JSON.stringify(next);
     setForm(next);
@@ -1563,7 +1567,7 @@ export function App(): ReactElement {
     requestAnimationFrame(() => document.getElementById(next.id + "-tab")?.focus());
   };
   const fieldError = (field: HostField): ReactElement | null => fieldErrors.has(field)
-    ? <span className="field-error" id={`host-${field}-error`}>{field === "port" ? labels.portRangeError : labels.fieldRequired}</span> : null;
+    ? <span className="field-error" id={`host-${field}-error`}>{field === "port" ? labels.portRangeError : field === "hostKeyAlias" ? labels.hostKeyAliasError : labels.fieldRequired}</span> : null;
   const invalid = (field: HostField) => fieldErrors.has(field)
     ? { "aria-invalid": true, "aria-describedby": `host-${field}-error` } as const : {};
   const clearFieldError = (field: HostField): void => {
@@ -1745,6 +1749,13 @@ export function App(): ReactElement {
                   </select>
                 </label>
                 <p className="quiet-copy" id="host-jump-hint">{labels.jumpHostHint}</p>
+                {/* Mostly needed behind a jump host, where another network may reuse the same address. */}
+                {(form.jumpHostId || form.hostKeyAlias) && <>
+                  <label>{labels.hostKeyAlias}<input className="mono" value={form.hostKeyAlias} placeholder={form.address.trim() || undefined}
+                    onChange={(event) => { clearFieldError("hostKeyAlias"); setForm({ ...form, hostKeyAlias: event.currentTarget.value }); }}
+                    maxLength={253} spellCheck={false} {...invalid("hostKeyAlias")} aria-describedby={fieldErrors.has("hostKeyAlias") ? "host-hostKeyAlias-error" : "host-key-alias-hint"} />{fieldError("hostKeyAlias")}</label>
+                  <p className="quiet-copy" id="host-key-alias-hint">{labels.hostKeyAliasHint}</p>
+                </>}
                 {/* A host that is production through its group or tag shows it as on and locked; its own switch stays off. */}
                 <label className="check-row production-row"><input type="checkbox" checked={form.production || !!inheritedProduction} disabled={!!inheritedProduction}
                   onChange={(event) => setForm({ ...form, production: event.currentTarget.checked })} aria-describedby="host-production-hint" />{labels.productionHost}</label>

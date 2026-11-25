@@ -45,6 +45,8 @@ export type HostView = {
   production: boolean;
   /** The saved host this one is reached through, like OpenSSH ProxyJump. */
   jump_host_id: HostId | null;
+  /** Trusts the host key under this name instead of the address, like OpenSSH HostKeyAlias. */
+  host_key_alias?: string | null;
 };
 export type CredentialView = { id: CredentialId; name: string; revision: number; kind: string };
 export type SshConfigNote = "local_user" | "default_identity" | "identity_unavailable" | "proxy_unsupported" | "several_identities";

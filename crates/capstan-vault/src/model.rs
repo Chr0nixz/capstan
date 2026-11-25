@@ -139,6 +139,11 @@ pub struct Host {
     /// builds that predate the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump_host_id: Option<Uuid>,
+    /// The name its host key is trusted under instead of the address, like
+    /// OpenSSH `HostKeyAlias`: two hosts that share an address behind
+    /// different jump hosts can each keep their own key. Omitted when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_key_alias: Option<String>,
 }
 
 /// Hops a connection may pass through before reaching its host.
@@ -388,8 +393,14 @@ pub fn valid_custom_theme_id(id: &str) -> bool {
 }
 
 impl Host {
+    /// The normalized name the host key is looked up and saved under.
+    pub fn trust_target(&self) -> Result<String> {
+        normalize_target(self.host_key_alias.as_deref().unwrap_or(&self.address))
+    }
+
     pub fn validate(&self) -> Result<()> {
         normalize_target(&self.address)?;
+        self.trust_target()?;
         if self.id.is_nil()
             || self.port == 0
             || !bounded(&self.name, 256, true)
@@ -710,6 +721,7 @@ mod jump_tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: jump.map(Uuid::from_u128),
+            host_key_alias: None,
         }
     }
 
@@ -771,6 +783,27 @@ mod jump_tests {
         let decoded: Host = serde_json::from_value(jumped).unwrap();
         assert_eq!(decoded.jump_host_id, Some(Uuid::from_u128(1)));
     }
+
+    #[test]
+    fn a_host_key_alias_is_a_host_name_and_names_the_trust_record() {
+        let direct = host(1, None);
+        assert!(serde_json::to_value(&direct)
+            .unwrap()
+            .get("host_key_alias")
+            .is_none());
+        assert_eq!(direct.trust_target().unwrap(), direct.address);
+        let mut aliased = direct.clone();
+        aliased.host_key_alias = Some("DB.Staging".into());
+        aliased.validate().unwrap();
+        assert_eq!(aliased.trust_target().unwrap(), "db.staging");
+        let decoded: Host =
+            serde_json::from_value(serde_json::to_value(&aliased).unwrap()).unwrap();
+        assert_eq!(decoded.host_key_alias.as_deref(), Some("DB.Staging"));
+        for invalid in ["", "two words", &"a".repeat(254)] {
+            aliased.host_key_alias = Some(invalid.into());
+            assert!(aliased.validate().is_err(), "{invalid:?}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -799,6 +832,7 @@ mod m3_validation_tests {
                 agent_forwarding: false,
                 production: false,
                 jump_host_id: None,
+                host_key_alias: None,
             }],
             credentials: vec![Credential {
                 id: credential_id,

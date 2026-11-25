@@ -197,6 +197,7 @@ pub struct HostView {
     pub agent_forwarding: bool,
     pub production: bool,
     pub jump_host_id: Option<Uuid>,
+    pub host_key_alias: Option<String>,
 }
 impl From<&Host> for HostView {
     fn from(host: &Host) -> Self {
@@ -218,6 +219,7 @@ impl From<&Host> for HostView {
             agent_forwarding: host.agent_forwarding,
             production: host.production,
             jump_host_id: host.jump_host_id,
+            host_key_alias: host.host_key_alias.clone(),
         }
     }
 }
@@ -1008,8 +1010,7 @@ impl VaultManager {
             .iter()
             .find(|credential| credential.id == host.credential_id)
             .ok_or(CoreError::NotFound)?;
-        let target = capstan_vault::normalize_target(&host.address)?;
-        let known = self.known_host_key(&target, host.port)?;
+        let known = self.known_host_key(&host.trust_target()?, host.port)?;
         let identity = match &credential.material {
             CredentialMaterial::Agent { fingerprint, .. } => Some(fingerprint.clone()),
             _ => None,
@@ -2622,7 +2623,7 @@ impl VaultManager {
                 host_id: host.id,
                 host_revision: host.revision,
                 vault_epoch,
-                target: capstan_vault::normalize_target(&host.address).map_err(CoreError::from)?,
+                target: host.trust_target().map_err(CoreError::from)?,
                 port: host.port,
             };
             let repository: Arc<dyn capstan_ssh::TrustRepository> = Arc::new(self.clone());
@@ -2936,7 +2937,9 @@ impl VaultManager {
             .iter()
             .find(|host| host.id == host_id)
             .ok_or(CoreError::NotFound)?;
-        if host.revision != host_revision || host.address != trust.target || host.port != trust.port
+        if host.revision != host_revision
+            || host.trust_target().ok().as_deref() != Some(trust.target.as_str())
+            || host.port != trust.port
         {
             return Err(CoreError::Canceled);
         }
@@ -3031,8 +3034,9 @@ impl capstan_ssh::TrustRepository for VaultManager {
             host.id == attempt.host_id
                 && host.revision == attempt.host_revision
                 && host.port == attempt.port
-                && capstan_vault::normalize_target(&host.address)
-                    .is_ok_and(|address| address == attempt.target)
+                && host
+                    .trust_target()
+                    .is_ok_and(|target| target == attempt.target)
         })
     }
     async fn remember(
@@ -3114,6 +3118,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         };
         manager.save_host(host, revision).await.unwrap();
         let views = serde_json::to_string(&manager.credentials().unwrap()).unwrap();
@@ -3375,6 +3380,7 @@ mod tests {
                     agent_forwarding: false,
                     production: false,
                     jump_host_id: None,
+                    host_key_alias: None,
                 },
                 3,
             )
@@ -3432,6 +3438,7 @@ mod tests {
             agent_forwarding: true,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         };
         let revision = manager.revision().unwrap();
         assert_eq!(
@@ -3484,6 +3491,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         };
         let disabled = connection_pool_key(&host, 0, 1, "SHA256:host".into(), None, String::new());
         host.agent_forwarding = true;
@@ -3531,6 +3539,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: jump.map(Uuid::from_u128),
+            host_key_alias: None,
         };
         let mut data = VaultData {
             hosts: vec![
@@ -3865,6 +3874,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: jump,
+            host_key_alias: None,
         };
         let mut current = VaultData::default();
         current.credentials.push(credential.clone());
@@ -3969,6 +3979,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         });
 
         let incoming_credential = Uuid::new_v4();
@@ -4019,6 +4030,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         });
         imported.hosts.push(Host {
             id: Uuid::new_v4(),
@@ -4039,6 +4051,7 @@ mod tests {
             production: false,
             // Reached through the backup's copy of a host that is already saved.
             jump_host_id: Some(imported.hosts[0].id),
+            host_key_alias: None,
         });
         imported.tunnels.push(capstan_vault::TunnelConfig {
             id: Uuid::new_v4(),
@@ -4230,6 +4243,7 @@ mod tests {
                     agent_forwarding: false,
                     production: false,
                     jump_host_id: None,
+                    host_key_alias: None,
                 },
                 revision,
             )
@@ -4355,6 +4369,7 @@ mod tests {
                     agent_forwarding: false,
                     production: false,
                     jump_host_id: None,
+                    host_key_alias: None,
                 },
                 revision,
             )
@@ -4398,6 +4413,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         };
         assert_eq!(
             startup_shell_input(&host).as_deref(),

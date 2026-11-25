@@ -47,6 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 agent_forwarding: false,
                 production: false,
                 jump_host_id: None,
+                host_key_alias: None,
             },
             manager.revision()?,
         )

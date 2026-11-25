@@ -126,6 +126,7 @@ async fn isolated_vault(
         agent_forwarding: false,
         production: false,
         jump_host_id: None,
+        host_key_alias: None,
     };
     manager
         .save_host(host.clone(), manager.revision().unwrap())

@@ -723,6 +723,7 @@ async fn a_refused_jump_host_delete_leaves_its_tunnels_running() {
         name: "Behind".into(),
         address: "db.internal".into(),
         jump_host_id: Some(fixture.host.id),
+        host_key_alias: None,
         ..fixture.host.clone()
     };
     fixture

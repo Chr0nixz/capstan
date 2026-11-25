@@ -422,7 +422,7 @@ async fn ssh_config_import_asks_no_passphrase_for_saved_keys_or_hosts() {
 #[tokio::test]
 async fn ssh_config_import_brings_jump_hosts_along_and_matches_by_route() {
     let home = Home::new(
-        "Host db\n HostName 10.0.0.5\n User app\n ProxyJump bastion\n\
+        "Host db\n HostName 10.0.0.5\n User app\n ProxyJump bastion\n HostKeyAlias db.behind-bastion\n\
          Host bastion\n HostName 10.0.0.1\n User ops\n IdentityFile ~/.ssh/locked_key\n\
          Host db-direct\n HostName 10.0.0.5\n User app\n",
     );
@@ -473,6 +473,8 @@ async fn ssh_config_import_brings_jump_hosts_along_and_matches_by_route() {
     let db = hosts.iter().find(|host| host.name == "db").unwrap();
     assert_eq!(db.jump_host_id, Some(bastion.id));
     assert_eq!(bastion.jump_host_id, None);
+    assert_eq!(db.host_key_alias.as_deref(), Some("db.behind-bastion"));
+    assert_eq!(bastion.host_key_alias, None);
 
     // The same address reached directly is a different host.
     let (plan, previews) = manager.plan_ssh_config_import(home.parse()).unwrap();

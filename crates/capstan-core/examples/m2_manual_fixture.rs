@@ -107,6 +107,7 @@ mod windows {
                 agent_forwarding: false,
                 production: false,
                 jump_host_id: None,
+                host_key_alias: None,
             };
             vault.save_host(host, vault.revision()?).await?;
         }

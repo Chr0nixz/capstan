@@ -132,6 +132,7 @@ impl SshFixture {
                 agent_forwarding: false,
                 production: false,
                 jump_host_id: None,
+                host_key_alias: None,
             };
             let revision = vault.status().revision.ok_or(CoreError::Locked)?;
             vault.save_host(host, revision).await?;

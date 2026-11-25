@@ -923,12 +923,29 @@ describe("App host workflows", () => {
     const select = [...container.querySelectorAll<HTMLSelectElement>(".host-editor select")]
       .find((input) => input.getAttribute("aria-describedby") === "host-jump-hint")!;
     expect([...select.options].map((option) => option.value)).toEqual(["", "host-1"]);
+    const aliasInput = (): HTMLInputElement | undefined => [...container.querySelectorAll<HTMLLabelElement>("form.host-editor label")]
+      .find((label) => label.textContent?.startsWith(copy.en.hostKeyAlias))?.querySelector("input") ?? undefined;
+    // Only offered behind a jump host, where another network may reuse the address.
+    expect(aliasInput()).toBeUndefined();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "host-1");
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await act(async () => { container.querySelector<HTMLButtonElement>("form.host-editor button[type='submit']")?.click(); await new Promise((resolve) => window.setTimeout(resolve, 0)); });
-    expect(invoke).toHaveBeenCalledWith("save_host", expect.objectContaining({ host: expect.objectContaining({ id: "host-2", jump_host_id: "host-1" }) }));
+    const typeAlias = async (value: string): Promise<void> => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(aliasInput(), value);
+      aliasInput()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const submit = async (): Promise<void> => act(async () => {
+      container.querySelector<HTMLButtonElement>("form.host-editor button[type='submit']")?.click();
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    });
+    await typeAlias("lab box");
+    await submit();
+    expect(container.querySelector("#host-hostKeyAlias-error")?.textContent).toBe(copy.en.hostKeyAliasError);
+    expect(invoke).not.toHaveBeenCalledWith("save_host", expect.anything());
+    await typeAlias(" lab.behind ");
+    await submit();
+    expect(invoke).toHaveBeenCalledWith("save_host", expect.objectContaining({ host: expect.objectContaining({ id: "host-2", jump_host_id: "host-1", host_key_alias: "lab.behind" }) }));
   });
 
   it("reaches the host list from anywhere and walks it with the keyboard", async () => {

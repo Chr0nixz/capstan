@@ -158,6 +158,7 @@ fn host(name: &str, address: &str, port: u16, credential_id: Uuid, jump: Option<
         agent_forwarding: false,
         production: false,
         jump_host_id: jump,
+        host_key_alias: None,
     }
 }
 
@@ -327,4 +328,140 @@ async fn a_host_behind_a_jump_host_confirms_both_keys_and_shares_the_jump() {
     bastion_shell.control.close().await.unwrap();
     shell.control.close().await.unwrap();
     manager.disconnect_ssh().await;
+}
+
+#[tokio::test]
+async fn an_alias_keeps_apart_hosts_that_share_an_address_behind_different_jump_hosts() {
+    let production = start("target-secret", None).await;
+    let staging = start("target-secret", None).await;
+    let first_jump = start("jump-secret", Some(production.address)).await;
+    let second_jump = start("jump-secret", Some(staging.address)).await;
+    let directory = tempfile::tempdir().unwrap();
+    let manager = VaultManager::new(directory.path().join("vault.capstan"));
+    manager
+        .initialize(
+            SecretText::new(Uuid::new_v4().to_string()),
+            KdfParameters {
+                memory_kib: 19_456,
+                iterations: 2,
+                parallelism: 1,
+            },
+        )
+        .await
+        .unwrap();
+    let jump_credential = manager
+        .add_password_credential("jump".into(), "jump-secret".into())
+        .await
+        .unwrap();
+    let target_credential = manager
+        .add_password_credential("target".into(), "target-secret".into())
+        .await
+        .unwrap();
+    let mut saved = Vec::new();
+    for (name, port) in [
+        ("bastion a", first_jump.address.port()),
+        ("bastion b", second_jump.address.port()),
+    ] {
+        let bastion = host(name, "127.0.0.1", port, jump_credential, None);
+        manager
+            .save_host(bastion.clone(), manager.revision().unwrap())
+            .await
+            .unwrap();
+        saved.push(bastion);
+    }
+    // Two networks, one internal name.
+    let production_db = host(
+        "db",
+        "db.internal",
+        2222,
+        target_credential,
+        Some(saved[0].id),
+    );
+    let mut staging_db = host(
+        "db staging",
+        "db.internal",
+        2222,
+        target_credential,
+        Some(saved[1].id),
+    );
+    for db in [&production_db, &staging_db] {
+        manager
+            .save_host(db.clone(), manager.revision().unwrap())
+            .await
+            .unwrap();
+    }
+
+    let (broker, mut challenges) = TrustBroker::new();
+    let answering = broker.clone();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let answers = tokio::spawn(async move {
+        while let Some(challenge) = challenges.recv().await {
+            record
+                .lock()
+                .unwrap()
+                .push((challenge.target.clone(), challenge.key_changed));
+            if !challenge.key_changed {
+                answering.respond(challenge.challenge_id, true).unwrap();
+            }
+        }
+    });
+    let connect = |id: Uuid| {
+        timeout(
+            Duration::from_secs(20),
+            manager.connect_password_host(
+                id,
+                Uuid::new_v4(),
+                broker.clone(),
+                CancellationToken::new(),
+            ),
+        )
+    };
+    let (_, production_shell) = connect(production_db.id).await.unwrap().unwrap();
+    // The same name and port already hold the production key: blocked.
+    assert_eq!(
+        connect(staging_db.id)
+            .await
+            .unwrap()
+            .err()
+            .expect("a second key for the same name")
+            .code(),
+        "host_key_changed"
+    );
+
+    staging_db.revision = manager
+        .hosts()
+        .unwrap()
+        .into_iter()
+        .find(|host| host.id == staging_db.id)
+        .unwrap()
+        .revision;
+    staging_db.host_key_alias = Some("db.staging".into());
+    manager
+        .save_host(staging_db.clone(), manager.revision().unwrap())
+        .await
+        .unwrap();
+    let (_, staging_shell) = connect(staging_db.id).await.unwrap().unwrap();
+    assert_eq!(
+        seen.lock().unwrap().as_slice(),
+        [
+            ("127.0.0.1".to_owned(), false),
+            ("db.internal".to_owned(), false),
+            ("127.0.0.1".to_owned(), false),
+            ("db.internal".to_owned(), true),
+            ("db.staging".to_owned(), false),
+        ]
+    );
+    let production_key = manager
+        .known_host_key("db.internal", 2222)
+        .unwrap()
+        .unwrap();
+    let staging_key = manager.known_host_key("db.staging", 2222).unwrap().unwrap();
+    assert_eq!(production_key.fingerprint, production.fingerprint);
+    assert_eq!(staging_key.fingerprint, staging.fingerprint);
+
+    staging_shell.control.close().await.unwrap();
+    production_shell.control.close().await.unwrap();
+    manager.disconnect_ssh().await;
+    answers.abort();
 }

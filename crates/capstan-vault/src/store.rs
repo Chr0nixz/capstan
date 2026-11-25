@@ -932,6 +932,7 @@ mod tests {
             agent_forwarding: false,
             production: false,
             jump_host_id: None,
+            host_key_alias: None,
         };
         let credential = Credential {
             id: credential_id,

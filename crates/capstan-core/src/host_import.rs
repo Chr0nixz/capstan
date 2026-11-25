@@ -120,6 +120,7 @@ fn new_host(
         agent_forwarding: false,
         production: false,
         jump_host_id: None,
+        host_key_alias: None,
     }
 }
 
@@ -631,6 +632,7 @@ impl VaultManager {
             );
             host.id = *id;
             host.jump_host_id = *jump;
+            host.host_key_alias.clone_from(&candidate.host_key_alias);
             hosts.push(host);
         }
         let created = u32::try_from(hosts.len()).map_err(|_| CoreError::InvalidInput)?;

@@ -106,6 +106,8 @@ pub struct Candidate {
     pub notes: Vec<Note>,
     /// Index of the candidate this host is reached through.
     pub jump: Option<usize>,
+    /// `HostKeyAlias`, when it is a usable host name.
+    pub host_key_alias: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -147,6 +149,7 @@ enum Keyword {
     IdentityFile,
     ProxyJump,
     ProxyCommand,
+    HostKeyAlias,
 }
 
 impl Keyword {
@@ -411,6 +414,7 @@ impl Reader<'_> {
                         "identityfile" => Keyword::IdentityFile,
                         "proxyjump" => Keyword::ProxyJump,
                         "proxycommand" => Keyword::ProxyCommand,
+                        "hostkeyalias" => Keyword::HostKeyAlias,
                         _ => continue,
                     };
                     let Some(value) = arguments.into_iter().next() else {
@@ -592,6 +596,9 @@ fn resolve(
             other_identities,
             notes,
             jump: None,
+            host_key_alias: value(Keyword::HostKeyAlias)
+                .filter(|alias| capstan_vault::normalize_target(alias).is_ok())
+                .map(str::to_owned),
         },
         jump,
     ))
