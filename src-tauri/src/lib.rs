@@ -116,6 +116,17 @@ mod startup_error_tests {
             .as_str()
             .unwrap()
             .contains("ws://127.0.0.1:1420"));
+        // None of these fall back to default-src.
+        for policy in [production, security["devCsp"].as_str().unwrap()] {
+            let directives: Vec<&str> = policy.split(';').map(str::trim).collect();
+            for directive in [
+                "base-uri 'none'",
+                "form-action 'none'",
+                "frame-ancestors 'none'",
+            ] {
+                assert!(directives.contains(&directive), "{directive}");
+            }
+        }
     }
 
     struct QuietSink;
@@ -1193,36 +1204,36 @@ pub mod tauri_channel {
         Ok(locked)
     }
 
+    /// Opened without a confirmation in the WebView.
+    const WEB_LINK_SCHEMES: [&str; 2] = ["http", "https"];
+    /// Opened only after the WebView showed the real address and the user agreed.
+    const CONFIRMED_LINK_SCHEMES: [&str; 1] = ["mailto"];
+
+    /// An allowlist, not a blocklist: the system hands the address to whatever
+    /// a scheme is registered to, and on Windows `C:\…` even reads as a scheme.
+    /// A scheme added here must be safe to open with an address a server chose.
     fn validate_external_url(
         url: &str,
         confirmed_non_http: bool,
     ) -> std::result::Result<(), CommandError> {
+        let blocked = || CommandError::new("external_link_blocked");
         if url.is_empty() || url.len() > 8192 || url.chars().any(char::is_control) {
-            return Err(CommandError::new("external_link_blocked"));
+            return Err(blocked());
         }
-        let scheme = url
-            .split_once(':')
-            .map(|(scheme, _)| scheme)
-            .ok_or_else(|| CommandError::new("external_link_blocked"))?;
-        let mut characters = scheme.chars();
-        if !characters
-            .next()
-            .is_some_and(|character| character.is_ascii_alphabetic())
-            || !characters.all(|character| {
-                character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
-            })
-            || matches!(
-                scheme.to_ascii_lowercase().as_str(),
-                "javascript" | "data" | "file"
-            )
-        {
-            return Err(CommandError::new("external_link_blocked"));
+        let (scheme, rest) = url.split_once(':').ok_or_else(blocked)?;
+        let scheme = scheme.to_ascii_lowercase();
+        if WEB_LINK_SCHEMES.contains(&scheme.as_str()) {
+            // Absolute addresses only, as the WebView's URL parser writes them.
+            return rest.starts_with("//").then_some(()).ok_or_else(blocked);
         }
-        if !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") && !confirmed_non_http
-        {
-            return Err(CommandError::new("external_link_confirmation_required"));
+        if !CONFIRMED_LINK_SCHEMES.contains(&scheme.as_str()) {
+            return Err(blocked());
         }
-        Ok(())
+        if confirmed_non_http {
+            Ok(())
+        } else {
+            Err(CommandError::new("external_link_confirmation_required"))
+        }
     }
 
     #[tauri::command]
@@ -2763,8 +2774,9 @@ pub mod tauri_channel {
         }
 
         #[test]
-        fn external_links_require_confirmation_and_reject_active_or_file_schemes() {
+        fn external_links_open_only_allowlisted_schemes() {
             assert!(validate_external_url("https://example.test/path", false).is_ok());
+            assert!(validate_external_url("HTTP://EXAMPLE.TEST", false).is_ok());
             assert_eq!(
                 validate_external_url("mailto:user@example.test", false)
                     .unwrap_err()
@@ -2778,6 +2790,13 @@ pub mod tauri_channel {
                 "file:///C:/secret.txt",
                 "1bad:thing",
                 "https://example.test/\nmalformed",
+                // A confirmation from the WebView does not widen the list.
+                "C:\\Users\\me\\secret.txt",
+                "ms-settings:privacy",
+                "search-ms:query=report",
+                "ssh://example.test",
+                "https:C:\\Windows",
+                "no-scheme",
             ] {
                 assert_eq!(
                     validate_external_url(url, true).unwrap_err().code,
