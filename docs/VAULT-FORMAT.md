@@ -31,6 +31,10 @@ A credential of kind `interactive` (`{"kind":"interactive"}`, added 2026-11-21) 
 
 A host may carry `jump_host_id` (added 2026-11-21): the id of another saved host it is reached through, like OpenSSH `ProxyJump`. The field is omitted when unset. Validation requires the jump host to exist and the chain to end without a loop within 4 hops; a host that another host jumps through cannot be deleted. Earlier builds reject the field, so once a jump host is saved they can no longer open that Vault or its later backups; a Vault without jump hosts stays readable by them.
 
+A host may carry `host_key_alias` (added 2026-11-26): the name its host key is trusted under instead of its address, like OpenSSH `HostKeyAlias`. It must be a valid host name and is compared after the same normalization as addresses. The field is omitted when unset; earlier builds reject it, so once an alias is saved they can no longer open that Vault or its later backups.
+
+Compatibility policy: every field added before v0.1 belongs to schema `1`. After v0.1, any addition that an earlier release cannot read raises the schema number; newer builds migrate older schemas in memory, and older builds refuse a newer schema with `vault_version` instead of rewriting the file.
+
 The independently generated 32-byte DEK encrypts the serialized model with XChaCha20-Poly1305. Its AAD is header bytes 0–27. The wrapped DEK uses the KEK and its separate nonce; its AAD is header bytes 0–111 followed by SHA-256 of the payload ciphertext. This authenticates the KDF metadata and binds the wrapped DEK to the payload. Changing the master password derives a new KEK and rewraps the same DEK; the payload ciphertext and its nonce stay unchanged.
 
 ## Durable writes and recovery files
