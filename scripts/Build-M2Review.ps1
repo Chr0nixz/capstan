@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'ConPty.ps1')
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
-    $EvidenceDirectory = Join-Path $repository ('docs/agent/baselines/M2/raw/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-review-build')
+    $EvidenceDirectory = Join-Path $repository ('target/evidence/M2/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-review-build')
 }
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Path $evidence -Force | Out-Null

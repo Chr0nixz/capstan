@@ -52,7 +52,7 @@ $pageantVersion = $null
 $version = $null
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
     $stamp = Get-Date -Format 'yyyy-MM-dd-HHmmss'
-    $EvidenceDirectory = Join-Path $repository "docs/agent/baselines/M1/raw/$stamp-sshd-$token"
+    $EvidenceDirectory = Join-Path $repository "target/evidence/M1/$stamp-sshd-$token"
 }
 $evidence = [System.IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Path $secrets -Force | Out-Null

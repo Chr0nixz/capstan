@@ -16,7 +16,7 @@ $blocked = Join-Path $stage 'blocked'
 $targetPrefix = (Resolve-Path -LiteralPath (Join-Path $repository 'target')).Path.TrimEnd('\') + '\'
 if (-not $stage.StartsWith($targetPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected desktop test path.' }
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
-    $EvidenceDirectory = Join-Path $repository ('docs/agent/baselines/M1/raw/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-desktop')
+    $EvidenceDirectory = Join-Path $repository ('target/evidence/M1/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-desktop')
 }
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Path $evidence,$first,$blocked -Force | Out-Null

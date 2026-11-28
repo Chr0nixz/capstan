@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
-    $EvidenceDirectory = Join-Path $repository ('docs/agent/baselines/M1/raw/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-kdf')
+    $EvidenceDirectory = Join-Path $repository ('target/evidence/M1/' + (Get-Date -Format 'yyyy-MM-dd-HHmmss') + '-kdf')
 }
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
 New-Item -ItemType Directory -Path $evidence -Force | Out-Null

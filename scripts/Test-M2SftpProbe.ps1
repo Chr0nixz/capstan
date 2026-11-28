@@ -42,7 +42,7 @@ $variables = @('CAPSTAN_TEST_SSHD', 'CAPSTAN_TEST_SSH_PASSWORD_FILE', 'CAPSTAN_T
 $previous = @{}
 foreach ($variable in $variables) { $previous[$variable] = [Environment]::GetEnvironmentVariable($variable, 'Process') }
 if ([string]::IsNullOrWhiteSpace($EvidenceDirectory)) {
-    $EvidenceDirectory = Join-Path $repository "docs/agent/baselines/M2/raw/$((Get-Date).ToString('yyyy-MM-dd-HHmmss'))-sshd"
+    $EvidenceDirectory = Join-Path $repository "target/evidence/M2/$((Get-Date).ToString('yyyy-MM-dd-HHmmss'))-sshd"
 }
 $evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
 if ((Test-Path -LiteralPath (Join-Path $evidence 'report.json')) -or (Test-Path -LiteralPath (Join-Path $evidence 'sftp-probe.txt'))) { throw 'Preserve existing evidence; choose a new evidence directory.' }

@@ -104,7 +104,7 @@ pnpm -C ui test
 - [docs/SFTP.md](docs/SFTP.md)、[docs/VAULT-FORMAT.md](docs/VAULT-FORMAT.md)、[docs/PORTABLE.md](docs/PORTABLE.md)：功能与格式说明，行为变化时同步更新。
 - `docs/agent/fixtures/*.json` 和 `docs/agent/baselines/M2/performance-policy.json` 会被 Rust/TS 测试直接读取，属于现行契约：改动对应接口或资源上限时同步更新。policy 里的 WinSCP 比例和终端回归阈值只作参考目标。
 - docs/agent/ 下其余文件（M0–M2 计划与报告、`board-history.md`、`baselines/` 下的其他内容）是历史记录，只作参考，不再追加或更新。
-- 不再新建原始证据目录，不往 docs 复制源码、依赖或构建产物；需要留数据时，写一段结论加关键数字。部分测量和打包脚本默认把输出写进 `docs/agent/baselines/*/raw/`，运行时用 `-EvidenceDirectory target/<名称>` 改到 `target/` 下。
+- 不再新建原始证据目录，不往 docs 复制源码、依赖或构建产物；需要留数据时，写一段结论加关键数字。测量和打包脚本的输出默认写到 `target/`；未指定 `-EvidenceDirectory` 时为 `target/evidence/<阶段>/<时间戳>-<类型>`。
 - 文档写短：结论先行，一句话说一件事。
 
 ## Git 与协作
